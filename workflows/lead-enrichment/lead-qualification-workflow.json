@@ -1,0 +1,222 @@
+{
+  "name": "Lead Qualification & Enrichment",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerOn": "appendOrUpdate",
+        "sheetId": "YOUR_SHEET_ID",
+        "range": "Sheet1"
+      },
+      "name": "Google Sheets Trigger",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://company.clearbit.com/v2/companies/find",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "domain",
+                "value": "={{$json[\"email\"].split(\"@\")[1]}}"
+              }
+            ]
+          }
+        }
+      },
+      "name": "Clearbit Enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [450, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1",
+          "name": "Clearbit API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.hunter.io/v2/email-verifier",
+        "options": {
+          "queryParameters": {
+            "parameters": [
+              {
+                "name": "email",
+                "value": "={{$json[\"email\"]}}"
+              },
+              {
+                "name": "api_key",
+                "value": "YOUR_HUNTER_API_KEY"
+              }
+            ]
+          }
+        }
+      },
+      "name": "Hunter Email Validation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "companySize",
+              "value": "={{$json[\"metrics\"] ? $json[\"metrics\"][\"employees\"] : \"N/A\"}}"
+            },
+            {
+              "name": "industry",
+              "value": "={{$json[\"category\"] ? $json[\"category\"][\"industry\"] : \"N/A\"}}"
+            },
+            {
+              "name": "revenue",
+              "value": "={{$json[\"metrics\"] ? $json[\"metrics\"][\"estimatedAnnualRevenue\"] : \"N/A\"}}"
+            },
+            {
+              "name": "emailValid",
+              "value": "={{$json[\"data\"] ? $json[\"data\"][\"status\"] : \"unknown\"}}"
+            },
+            {
+              "name": "enrichedDate",
+              "value": "={{$now.toISO()}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Transform Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": "YOUR_SHEET_ID",
+        "sheetName": "Sheet1",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "companySize": "={{$json[\"companySize\"]}}",
+            "industry": "={{$json[\"industry\"]}}",
+            "revenue": "={{$json[\"revenue\"]}}",
+            "emailValid": "={{$json[\"emailValid\"]}}",
+            "enrichedDate": "={{$json[\"enrichedDate\"]}}"
+          }
+        },
+        "options": {
+          "lookupColumn": "email"
+        }
+      },
+      "name": "Update Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 3,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{parseInt($json[\"companySize\"])}}",
+              "operation": "larger",
+              "value2": 50
+            }
+          ]
+        }
+      },
+      "name": "High Value Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "url": "YOUR_SLACK_WEBHOOK_URL",
+        "options": {},
+        "bodyParametersJson": "={\n  \"text\": \"🔥 High-value lead detected!\",\n  \"blocks\": [\n    {\n      \"type\": \"section\",\n      \"text\": {\n        \"type\": \"mrkdwn\",\n        \"text\": \"*New qualified lead:* {{$json[\\\"name\\\"]}}\"\n      }\n    },\n    {\n      \"type\": \"section\",\n      \"fields\": [\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Company:*\\n{{$json[\\\"company\\\"]}}\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Size:*\\n{{$json[\\\"companySize\"]}} employees\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Industry:*\\n{{$json[\\\"industry\\\"]}}\"\n        },\n        {\n          \"type\": \"mrkdwn\",\n          \"text\": \"*Email:*\\n{{$json[\\\"email\\\"]}}\"\n        }\n      ]\n    }\n  ]\n}"
+      },
+      "name": "Send Slack Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [1450, 200]
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "Clearbit Enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clearbit Enrichment": {
+      "main": [
+        [
+          {
+            "node": "Hunter Email Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hunter Email Validation": {
+      "main": [
+        [
+          {
+            "node": "Transform Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Data": {
+      "main": [
+        [
+          {
+            "node": "Update Google Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Google Sheet": {
+      "main": [
+        [
+          {
+            "node": "High Value Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Value Lead?": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "staticData": null,
+  "tags": []
+}
